@@ -1,0 +1,46 @@
+# Cleaning config for etl/load_data.py: one section per table.
+# Each section uses the same keys as MP1's config.yaml and MP2/MP3's ProcessConfig,
+# plus key_columns (the table's primary key in etl/schema.sql).
+#
+# Outlier filtering is OFF on purpose: safety car and pit laps are real data the
+# strategy feature needs. Race pace removes them later in analysis/race_pace.py.
+# Missing-value dropping is OFF because MP1 drops the whole row, and many real
+# laps are missing one sector time.
+
+laps:
+  key_columns: [event_id, driver_id, lap_number]
+  lap_time_limits_s: [50, 600]     # outside this = timing error, lap_time_s set to NULL
+  validation:
+    required_columns: [event_id, driver_id, lap_number, lap_time_s]
+    numeric_columns: [lap_number, lap_time_s, sector1_s, sector2_s, sector3_s,
+                      position, stint, tyre_life]
+  processing:
+    remove_duplicates: true
+    missing:
+      enabled: false
+      axis: rows
+    outliers:
+      enabled: false
+      columns: [lap_time_s]
+      method: iqr
+      threshold: 1.5
+
+results:
+  key_columns: [event_id, driver_id]
+  validation:
+    required_columns: [event_id, driver_id, team_id]
+    numeric_columns: [car_number, grid_position, finish_position, points]
+  processing:
+    remove_duplicates: true
+    missing: {enabled: false, axis: rows}
+    outliers: {enabled: false, columns: [], method: iqr, threshold: 1.5}
+
+qualifying:
+  key_columns: [event_id, driver_id]
+  validation:
+    required_columns: [event_id, driver_id, team_id]
+    numeric_columns: [position, q1_s, q2_s, q3_s, best_s]
+  processing:
+    remove_duplicates: true
+    missing: {enabled: false, axis: rows}
+    outliers: {enabled: false, columns: [], method: iqr, threshold: 1.5}

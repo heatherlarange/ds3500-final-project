@@ -1,26 +1,79 @@
 # ds3500-final-project
 
-f1-analysis/
-├── app.py                    # home page (shared, edit rarely)
-├── pages/
-│   ├── race_pace.py        # Person A
-│   ├── pit_strategy.py     # Person B
-│   ├── tire_degradation.py # Person C
-│   └── circuit_telemetry.py# Person D
-├── src/
-│   ├── db.py                 # shared: connection + common queries
-│   ├── charts.py             # shared: team colors, compound colors, chart styling
-│   ├── config.py             # shared: seasons, DB path, constants
-│   └── features/
-│       ├── 1_race_pace.py      # Person A's logic
-│       ├── 2_strategy.py       # Person B's logic
-│       ├── 3_degradation.py    # Person C's model
-│       └── 4_telemetry.py      # Person D's logic
-├── etl/
-│   ├── schema.sql            # table definitions (agree on this first)
-│   └── load_data.py          # pulls from API → SQLite
-├── tests/
-├── data/                     # gitignored
-├── .gitignore
-├── requirements.txt
-└── README.md
+ds3500-final-project/
+│
+├── main.py                     # FastAPI app: shared endpoints (/health, /seasons, /events/...) + includes each feature's router
+├── requirements.txt            # all Python packages: FastF1, pandas, FastAPI, Streamlit, Plotly, pytest, ...
+├── README.md                   # how to set up, run the ETL, start the API and the app
+├── .gitignore                  # keeps data/, *.db, caches and venvs out of git
+│
+├── etl/                        # EXTRACT + LOAD: FastF1 → cleaned tables → SQLite (run once, offline)
+│   ├── schema.sql              #   every table definition; the contract all SQL depends on
+│   └── load_data.py            #   CLI: python -m etl.load_data --season 2024 --round 1
+│
+├── config/                     # settings, not code
+│   └── pipeline.yaml           #   MP1-style cleaning rules, one section per table (laps, results, qualifying)
+│
+├── data_pipeline/              # MP1: reusable validate → clean → report pipeline
+│   ├── data_loaders.py         #   load CSV / JSON / YAML                          (MP1, unchanged)
+│   ├── data_validator.py       #   required columns + numeric checks               (MP1, unchanged)
+│   ├── data_processor.py       #   duplicates, missing values, outliers, report    (MP1, unchanged)
+│   ├── data_output.py          #   save a DataFrame to CSV                         (MP1, unchanged)
+│   ├── utils.py                #   logging setup, input file checks                (MP1, unchanged)
+│   └── f1_cleaning.py          #   F1 additions: primary keys, compound names, impossible lap times
+│
+├── src/                        # MP2 + MP3: API backend (database, caching, request handling)
+│   ├── database.py             #   SQLite connection (foreign keys on) + runs schema.sql
+│   ├── storage.py              #   F1Storage: ALL SQL lives here (ETL writes + API reads)
+│   ├── cache.py                #   F1Cache: FakeRedis response cache, 10-minute expiry
+│   ├── deps.py                 #   the one shared storage + cache used by main.py and routers
+│   ├── models.py               #   Pydantic request/response models (incl. MP2's ProcessConfig)
+│   ├── middleware.py           #   logs every request with an ID + timing                (MP3, unchanged)
+│   ├── utils.py                #   logging setup + df_to_records (NaN → None for JSON)
+│   └── routes/                 #   one FastAPI router per feature: request → cache → storage → analysis → JSON
+│       ├── race_pace.py        #     Feature 1: /race-pace/...                ✅ done
+│       ├── strategy.py         #     Feature 2: stints, pit stops, positions gained
+│       ├── degradation.py      #     Feature 3: degradation rates per compound
+│       └── telemetry.py        #     Feature 4: speed traces, braking zones
+│
+├── analysis/                   # pure pandas / modeling logic: no SQL, no FastAPI, no Streamlit
+│   ├── race_pace.py            #   clean laps, head-to-head, pace gap, season trend     ✅ done
+│   ├── strategy.py             #   build stints, detect pit stops, compare strategies
+│   ├── degradation.py          #   fuel correction + regression of lap time vs tyre age
+│   └── telemetry.py            #   downsample telemetry, speed/braking comparisons
+│
+├── frontend/                   # Streamlit app: only draws charts, gets all data from the API
+│   ├── app.py                  #   home page (run: streamlit run frontend/app.py)       (empty)
+│   ├── api.py                  #   fetch(): shared API helper with readable errors
+│   ├── charts.py               #   shared team colors, compound colors, chart styling
+│   └── pages/                  #   one page per feature (Streamlit builds the sidebar from this folder)
+│       ├── race_pace.py        #     Feature 1                                         ✅ done
+│       ├── pit_strategy.py     #     Feature 2
+│       ├── tire_degradation.py #     Feature 3
+│       └── circuit_telemetry.py#     Feature 4
+│
+├── fixtures/                   # small sample data for tests (no FastF1 download needed)
+│   └── sample_laps.csv
+│
+├── tests/                      # pytest, MP3 style: TestClient + temporary database
+│   ├── conftest.py             #   ✚ fixtures: temp F1Storage, fresh cache, API client
+│   ├── test_pipeline.py        #   ✚ clean_table / f1_cleaning
+│   ├── test_analysis.py        #   ✚ analysis functions on fixture laps
+│   └── test_api.py             #   ✚ endpoints, caching, error codes
+│
+├── data/                       # gitignored, built locally by the ETL
+│   ├── f1.db                   #   the SQLite database
+│   └── fastf1_cache/           #   FastF1's downloads, so each race is downloaded once
+│
+└── team/                       # one planning note per team member
+
+FastF1 ─► etl/ ─► data_pipeline/ (MP1 clean + report) ─► data/f1.db
+                                                            │
+frontend/pages ─► frontend/api.py ─HTTP─► main.py / src/routes ─► src/cache ─► src/storage (SQL)
+                                                     └─► analysis/ (calculations)
+
+# To Run (in progress)
+python -m pip install -r requirements.txt     # or in a virtual environment
+python -m etl.load_data --season 2024 --round 1
+python -m uvicorn main:app --reload           # terminal 1
+streamlit run frontend/app.py                 # terminal 2
