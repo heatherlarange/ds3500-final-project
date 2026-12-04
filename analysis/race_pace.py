@@ -1,15 +1,11 @@
 """
 Race pace + driver comparison logic.
 
-Everything in here works on a table of laps with these columns:
-    driver, team, lap_number, lap_time_s, pit_in, pit_out, track_status
-
-Right now the data comes straight from FastF1. Once our SQLite database
-is ready, I just need to swap out load_laps_from_fastf1() for a query
-that gives back the same columns, and the rest should keep working.
+Every function takes a laps table with these columns:
+    driver, lap_number, lap_time_s, pit_in, pit_out, track_status
+season_gaps() also needs: round, event_name
+src/storage.py renames the database columns to these names.
 """
-
-import os
 
 import pandas as pd
 
@@ -22,38 +18,16 @@ NEUTRALIZED_CODES = ("4", "5", "6", "7")
 SLOW_LAP_THRESHOLD = 1.07
 
 
-def load_laps_from_fastf1(year, race, cache_dir="data/cache"):
-    """Grab every lap of a race from FastF1 and tidy up the column names."""
-    import fastf1
-
-    # FastF1 needs the cache folder to exist before it can save anything there.
-    # The cache is why the first load is slow and every load after is fast.
-    os.makedirs(cache_dir, exist_ok=True)
-    fastf1.Cache.enable_cache(cache_dir)
-
-    # "R" = the race itself (not qualifying or practice).
-    # We skip telemetry/weather/messages since we only need lap times here.
-    session = fastf1.get_session(year, race, "R")
-    session.load(telemetry=False, weather=False, messages=False)
-    raw = session.laps
-
-    # Rename everything to simpler names so the rest of the code is easier to read.
-    # Lap times come in as timedeltas, so turn them into plain seconds.
-    return pd.DataFrame({
-        "driver": raw["Driver"],
-        "team": raw["Team"],
-        "lap_number": raw["LapNumber"].astype(int),
-        "lap_time_s": raw["LapTime"].dt.total_seconds(),
-        "pit_in": raw["PitInTime"].notna(),    # True if they pitted at the end of this lap
-        "pit_out": raw["PitOutTime"].notna(),  # True if they just came out of the pits
-        "track_status": raw["TrackStatus"].fillna("").astype(str),
-    })
-
-
 def clean_laps(laps):
-    """Throw out laps that would make the comparison unfair, so we're only left with real pace."""
+    """Throw out laps that would make the comparison unfair, so only real pace is left."""
     # Some laps have no time at all (e.g. a crash), so drop those first
-    df = laps.dropna(subset=["lap_time_s"])
+    df = laps.dropna(subset=["lap_time_s"]).copy()
+
+    # SQLite stores True/False as 1/0, and ~ on integers doesn't mean "not",
+    # so turn these into real booleans before filtering
+    df["pit_in"] = df["pit_in"].fillna(0).astype(bool)
+    df["pit_out"] = df["pit_out"].fillna(0).astype(bool)
+    df["track_status"] = df["track_status"].fillna("").astype(str)
 
     # Lap 1 is always slow because everyone starts from a standstill
     df = df[df["lap_number"] > 1]
@@ -77,21 +51,27 @@ def clean_laps(laps):
 def head_to_head(laps, driver_1, driver_2):
     """Clean the laps, then keep only the two drivers we're comparing."""
     clean = clean_laps(laps)
-    return clean[clean["driver"].isin([driver_1, driver_2])]
+    return clean[clean["driver"].isin([driver_1, driver_2])].reset_index(drop=True)
 
 
 def pace_summary(h2h, driver_1, driver_2):
-    """Work out who was faster and by how much (in seconds per lap)."""
+    """Work out who was faster and by how much (in seconds per lap).
+
+    Raises ValueError if either driver has no clean laps.
+    """
     stats = h2h.groupby("driver")["lap_time_s"].agg(["mean", "median", "count"])
+
+    missing = [d for d in (driver_1, driver_2) if d not in stats.index]
+    if missing:
+        raise ValueError(f"No clean laps for: {', '.join(missing)}")
 
     # Using the median instead of the mean so one weird lap can't throw it off
     gap = stats.loc[driver_2, "median"] - stats.loc[driver_1, "median"]
-    faster = driver_1 if gap > 0 else driver_2
 
     return {
-        "stats": stats,
-        "gap_s": float(abs(gap)),
-        "faster": faster,
+        "faster": driver_1 if gap > 0 else driver_2,
+        "gap_s": round(float(abs(gap)), 3),
+        "stats": stats.round(3).reset_index().to_dict(orient="records"),
     }
 
 
@@ -111,3 +91,18 @@ def race_gap_pct(laps, driver_1, driver_2):
         return None
 
     return float((medians[driver_2] - medians[driver_1]) / medians[driver_1] * 100)
+
+
+def season_gaps(season_laps, driver_1, driver_2):
+    """Run race_gap_pct for every race in a season. One row per race both drivers finished."""
+    rows = []
+    for (round_number, event_name), laps in season_laps.groupby(["round", "event_name"]):
+        gap = race_gap_pct(laps, driver_1, driver_2)
+        if gap is not None:
+            rows.append({
+                "round": int(round_number),
+                "race": event_name,
+                "gap_pct": round(gap, 3),
+                "faster": driver_1 if gap > 0 else driver_2,
+            })
+    return pd.DataFrame(rows, columns=["round", "race", "gap_pct", "faster"])
