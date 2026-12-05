@@ -1,10 +1,3 @@
-"""All SQL for the F1 database (same role as MovieStorage in MP3).
-
-Write methods are used by etl/load_data.py, read methods by the API routes.
-Load order matters because of foreign keys:
-    upsert_event -> upsert_rows("teams"/"drivers") -> replace_event_rows(results, laps, ...)
-"""
-
 import logging
 from contextlib import contextmanager
 
@@ -14,8 +7,7 @@ from .database import DEFAULT_DB_PATH, get_connection, initialize_database
 
 logger = logging.getLogger(__name__)
 
-# (columns, primary key) for every table the ETL writes. Must match etl/schema.sql.
-# events is handled by upsert_event because SQLite assigns its event_id.
+
 TABLES = {
     "drivers": (["driver_id", "code", "first_name", "last_name", "nationality"],
                 ["driver_id"]),
@@ -53,7 +45,7 @@ TABLES = {
                          ["event_id", "table_name"]),
 }
 
-# Lap columns renamed to the names analysis/race_pace.py expects
+
 RACE_PACE_LAP_COLUMNS = """
     l.driver_id AS driver, l.lap_number, l.lap_time_s,
     l.is_pit_in_lap AS pit_in, l.is_pit_out_lap AS pit_out, l.track_status
@@ -68,10 +60,6 @@ class F1Storage:
     def __init__(self, db_path=DEFAULT_DB_PATH):
         self.db_path = db_path
         initialize_database(self.db_path)
-
-    # ------------------------------------------------------------------
-    # Helpers
-    # ------------------------------------------------------------------
 
     @contextmanager
     def connect(self):
@@ -101,13 +89,10 @@ class F1Storage:
     @staticmethod
     def to_rows(df, columns):
         """DataFrame -> list of rows for executemany. Missing columns and NaN become NULL."""
-        subset = df.reindex(columns=columns)   # same trick as MovieStorage.save
+        subset = df.reindex(columns=columns)  
         clean = subset.astype(object).where(subset.notna(), None)
         return clean.values.tolist()
 
-    # ------------------------------------------------------------------
-    # Writes (used by etl/load_data.py)
-    # ------------------------------------------------------------------
 
     def upsert_event(self, season, round_number, event_name, circuit_name=None,
                      country=None, event_date=None, total_laps=None):
@@ -178,13 +163,10 @@ class F1Storage:
         row = pd.DataFrame([{"event_id": event_id, "table_name": table_name, **report}])
         self.upsert_rows("cleaning_reports", row)
 
-    # ------------------------------------------------------------------
-    # Shared reads (dropdowns, health, cleaning reports)
-    # ------------------------------------------------------------------
 
     def count_rows(self, table):
         if table != "events":
-            self.table_spec(table)   # only allow known table names in the SQL
+            self.table_spec(table)   
         with self.connect() as connection:
             return connection.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
 
@@ -231,9 +213,6 @@ class F1Storage:
             f"SELECT {', '.join(columns)} FROM {table} WHERE event_id = ?", (event_id,)
         )
 
-    # ------------------------------------------------------------------
-    # Feature 1: race pace
-    # ------------------------------------------------------------------
 
     def get_laps(self, event_id, drivers):
         if not drivers:
@@ -262,8 +241,24 @@ class F1Storage:
             (season, *drivers),
         )
 
-    # ------------------------------------------------------------------
-    # Feature 2: strategy        (add get_stints, get_pit_stops, ... here)
-    # Feature 3: degradation     (add get_degradation_fits, ... here)
-    # Feature 4: telemetry       (add get_telemetry, ... here)
-    # ------------------------------------------------------------------
+
+    def get_ferrari_telemetry(self, event_id, session_type):
+        """Return ordered samples for drivers who represented Ferrari in this session."""
+        session_tables = {"Q": "qualifying", "R": "results"}
+        if session_type not in session_tables:
+            raise ValueError("Session type must be Q or R.")
+        entries = session_tables[session_type]
+
+        # Use the team recorded for this weekend, since drivers can switch teams.
+        return self.query_df(
+            f"""
+            SELECT t.driver_id, COALESCE(NULLIF(d.code, ''), t.driver_id) AS driver_code,
+                   t.sample_idx, t.distance_m, t.x, t.y, t.speed_kph, t.brake
+            FROM telemetry t
+            JOIN drivers d ON d.driver_id = t.driver_id
+            JOIN {entries} e ON e.event_id = t.event_id AND e.driver_id = t.driver_id
+            WHERE t.event_id = ? AND t.session_type = ? AND e.team_id = ?
+            ORDER BY t.driver_id, t.sample_idx
+            """,
+            (event_id, session_type, "ferrari"),
+        )
