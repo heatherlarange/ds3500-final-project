@@ -21,7 +21,7 @@ from src import (
     setup_logging,
 )
 from src import deps
-from src.routes import race_pace
+from src.routes import race_pace, telemetry
 
 setup_logging(verbose=True)
 logger = logging.getLogger(__name__)
@@ -33,7 +33,7 @@ app.middleware("http")(log_requests)
 app.include_router(race_pace.router)
 # app.include_router(strategy.router)
 # app.include_router(degradation.router)
-# app.include_router(telemetry.router)
+app.include_router(telemetry.router)
 
 
 @app.get("/health", response_model=HealthResponse)
