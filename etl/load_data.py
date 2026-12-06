@@ -18,6 +18,7 @@ from data_pipeline import clean_table, load_data
 from src.database import PROJECT_ROOT
 from src.storage import F1Storage
 from src.utils import setup_logging
+from analysis import strategy
 
 logger = logging.getLogger(__name__)
 
