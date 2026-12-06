@@ -76,15 +76,29 @@ def detect_pit_stops(laps):
             ]
 
             compound_after = None
+            duration = None
 
             if not next_laps.empty:
-                compound_after = next_laps.iloc[0]["compound"]
+                next_lap = next_laps.iloc[0]
+
+                compound_after = next_lap["compound"]
+
+                pit_in = lap.get("pit_in_time_s")
+                pit_out = next_lap.get("pit_out_time_s")
+
+                if (
+                    next_lap["lap_number"] == lap["lap_number"] + 1
+                    and pd.notna(pit_in)
+                    and pd.notna(pit_out)
+                    and pit_out > pit_in
+                ):
+                    duration = pit_out - pit_in
 
             rows.append({
                 "driver_id": driver,
                 "stop_number": stop_number,
                 "lap": int(lap["lap_number"]),
-                "duration_s": None,
+                "duration_s": duration,
                 "compound_before": lap["compound"],
                 "compound_after": compound_after,
             })
@@ -96,4 +110,27 @@ def detect_pit_stops(laps):
         "duration_s",
         "compound_before",
         "compound_after",
+    ])
+    
+def pit_stop_summary(pit_stops):
+    """Summarize pit-stop statistics for each driver."""
+
+    rows = []
+
+    for driver, group in pit_stops.groupby("driver_id"):
+
+        rows.append({
+            "driver_id": driver,
+            "total_stops": len(group),
+            "timed_stops": group["duration_s"].count(),
+            "total_pit_time_s": group["duration_s"].sum(min_count=1),
+            "avg_pit_time_s": group["duration_s"].mean(),
+        })
+
+    return pd.DataFrame(rows, columns=[
+        "driver_id",
+        "timed_stops",
+        "total_stops",
+        "total_pit_time_s",
+        "avg_pit_time_s",
     ])
