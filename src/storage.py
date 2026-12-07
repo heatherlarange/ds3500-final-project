@@ -260,12 +260,14 @@ class F1Storage:
         if session_type not in session_tables:
             raise ValueError("Session type must be Q or R.")
         entries = session_tables[session_type]
+        lap_time = "e.best_s" if session_type == "Q" else "NULL"
 
         # Use the team recorded for this weekend, since drivers can switch teams.
         return self.query_df(
             f"""
             SELECT t.driver_id, COALESCE(NULLIF(d.code, ''), t.driver_id) AS driver_code,
-                   t.sample_idx, t.distance_m, t.x, t.y, t.speed_kph, t.brake
+                   t.sample_idx, t.distance_m, t.x, t.y, t.speed_kph, t.brake,
+                   {lap_time} AS qualifying_best_s
             FROM telemetry t
             JOIN drivers d ON d.driver_id = t.driver_id
             JOIN {entries} e ON e.event_id = t.event_id AND e.driver_id = t.driver_id
@@ -273,6 +275,51 @@ class F1Storage:
             ORDER BY t.driver_id, t.sample_idx
             """,
             (event_id, session_type, "ferrari"),
+        )
+
+    
+    def save_ferrari_qualifying_telemetry(self, event_id, samples, lap_times):
+        columns, _ = self.table_spec("telemetry")
+        rows = self.to_rows(samples.assign(event_id=event_id, session_type="Q"), columns)
+        with self.connect() as connection:
+            connection.executemany(
+                """
+                INSERT INTO qualifying (event_id, driver_id, team_id, best_s)
+                VALUES (?, ?, 'ferrari', ?)
+                ON CONFLICT (event_id, driver_id) DO UPDATE SET
+                    best_s = COALESCE(qualifying.best_s, excluded.best_s)
+                """,
+                [(event_id, driver_id, seconds) for driver_id, seconds in lap_times.items()],
+            )
+            connection.executemany(
+                "DELETE FROM telemetry WHERE event_id = ? AND session_type = 'Q' AND driver_id = ?",
+                [(event_id, driver_id) for driver_id in lap_times],
+            )
+            connection.executemany(
+                f"INSERT INTO telemetry ({', '.join(columns)}) VALUES ({placeholders(len(columns))})",
+                rows,
+            )
+        return len(rows)
+
+    def get_ferrari_telemetry_sessions(self):
+        """List event and session choices with at least two stored Ferrari traces."""
+        return self.query_df(
+            """
+            WITH ferrari_entries AS (
+                SELECT event_id, driver_id, 'Q' AS session_type FROM qualifying
+                WHERE team_id = 'ferrari'
+                UNION ALL
+                SELECT event_id, driver_id, 'R' FROM results WHERE team_id = 'ferrari'
+            )
+            SELECT e.event_id, e.season, e.event_name, e.circuit_name, t.session_type
+            FROM telemetry t
+            JOIN events e ON e.event_id = t.event_id
+            JOIN ferrari_entries f ON f.event_id = t.event_id
+                AND f.driver_id = t.driver_id AND f.session_type = t.session_type
+            GROUP BY e.event_id, t.session_type
+            HAVING COUNT(DISTINCT t.driver_id) >= 2
+            ORDER BY e.season DESC, e.round, t.session_type
+            """
         )
 
 

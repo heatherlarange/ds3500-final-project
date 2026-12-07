@@ -19,6 +19,7 @@ from src.database import PROJECT_ROOT
 from src.storage import F1Storage
 from src.utils import setup_logging
 from analysis import degradation
+from analysis import strategy
 
 logger = logging.getLogger(__name__)
 
@@ -185,8 +186,11 @@ def load_race(storage, config, season, round_number):
     save_clean(storage, config, event_id, "results", results_from_session(res, event_id))
 
     code_to_id = dict(zip(res["Abbreviation"], res["driver_id"]))
-    report = save_clean(storage, config, event_id, "laps",
-                        laps_from_session(race.laps, code_to_id, event_id))
+
+    laps = laps_from_session(race.laps, code_to_id, event_id)
+
+    report = save_clean(storage, config, event_id, "laps", laps)
+    
     logger.info("Laps: %d -> %d rows", report["rows_before"], report["rows_after"])
 
     # Qualifying is a separate download. If it fails (e.g. missing data for an
@@ -199,6 +203,22 @@ def load_race(storage, config, season, round_number):
                    qualifying_from_session(quali, event_id))
     except Exception:
         logger.warning("No qualifying data for %d round %d", season, round_number, exc_info=True)
+
+    # Feature 2: Pit-stop strategy
+    stints = strategy.build_stints(laps)
+
+    strategy_laps = laps.copy()
+
+    strategy_laps["pit_in_time_s"] = seconds(race.laps["PitInTime"])
+    strategy_laps["pit_out_time_s"] = seconds(race.laps["PitOutTime"])
+
+    pit_stops = strategy.detect_pit_stops(strategy_laps)
+
+    stints["event_id"] = event_id
+    pit_stops["event_id"] = event_id
+
+    storage.replace_event_rows("stints", event_id, stints)
+    storage.replace_event_rows("pit_stops", event_id, pit_stops)
 
     # One regression per stint, computed from the cleaned laps just saved
     fits = degradation.fit_degradation(storage.get_event_rows("laps", event_id))

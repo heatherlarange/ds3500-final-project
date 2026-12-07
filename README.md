@@ -77,3 +77,24 @@ python -m pip install -r requirements.txt     # or in a virtual environment
 python -m etl.load_data --season 2024 --round 1
 python -m uvicorn main:app --reload           # terminal 1
 streamlit run frontend/app.py                 # terminal 2
+
+## Ferrari circuit telemetry demo
+
+Use a CSV from one qualifying session with one timed lap per Ferrari driver.
+Required columns: `driver,lap_number,lap_time_s,distance_m,speed_kmh,brake,x,y`.
+The brake indicator is 0 or 1. The export used for the Monza demo contains
+Charles Leclerc and Carlos Sainz samples from OpenF1.
+
+Run these from the repository root with the project environment active:
+
+```bash
+python -m etl.load_openf1 --season 2024 --round 16
+python -m etl.load_openf1 --season 2024 --round 16 --telemetry-csv /path/to/monza-qualifying.csv
+python -m uvicorn main:app --reload
+```
+
+In a second terminal, run `python -m streamlit run frontend/app.py` and open
+**Circuit Speed and Braking**. The first command is needed once per race
+weekend. The CSV import is local to `data/f1.db` and replaces only the supplied
+drivers' qualifying traces for that event. Restart the servers if you import
+telemetry after opening the page, since the API and frontend cache responses.
