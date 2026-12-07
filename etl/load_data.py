@@ -18,6 +18,7 @@ from data_pipeline import clean_table, load_data
 from src.database import PROJECT_ROOT
 from src.storage import F1Storage
 from src.utils import setup_logging
+from analysis import degradation
 
 logger = logging.getLogger(__name__)
 
@@ -199,8 +200,10 @@ def load_race(storage, config, season, round_number):
     except Exception:
         logger.warning("No qualifying data for %d round %d", season, round_number, exc_info=True)
 
-    # Later, each feature owner adds their computed tables here, e.g.:
-    #   storage.replace_event_rows("stints", event_id, strategy.build_stints(laps))
+    # One regression per stint, computed from the cleaned laps just saved
+    fits = degradation.fit_degradation(storage.get_event_rows("laps", event_id))
+    storage.replace_event_rows("degradation_fits", event_id, fits)
+    logger.info("Degradation fits: %d stints", len(fits))
     return event_id
 
 
