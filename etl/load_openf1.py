@@ -1,8 +1,10 @@
-"""Load historical Formula 1 data using the OpenF1 API."""
-
 import requests
 import pandas as pd
 import argparse
+from math import isfinite
+from pathlib import Path
+
+from analysis.telemetry import prepare_driver_traces
 from src.storage import F1Storage
 
 from data_pipeline import load_data
@@ -466,6 +468,62 @@ def finished_rounds(season):
     return sorted(rounds)
 
 
+def import_qualifying_telemetry(storage, season, round_number, csv_path):
+    events = storage.get_events(season)
+    matching = events[events["round"] == round_number]
+    if matching.empty:
+        raise ValueError("Load the race weekend with the OpenF1 ETL before importing telemetry.")
+    event_id = int(matching.iloc[0]["event_id"])
+
+    samples = pd.read_csv(csv_path)
+    required = {"driver", "lap_number", "lap_time_s", "distance_m", "speed_kmh", "brake", "x", "y"}
+    missing = required.difference(samples.columns)
+    if missing:
+        raise ValueError(f"Missing telemetry columns: {', '.join(sorted(missing))}")
+    samples["driver_code"] = samples["driver"].str.strip().str.upper()
+    if samples["driver_code"].isna().any():
+        raise ValueError("Every sample must have a driver code.")
+
+    drivers = storage.get_drivers(event_id)
+    ferrari = drivers[drivers["team_id"] == "ferrari"]
+    driver_ids = dict(zip(ferrari["code"], ferrari["driver_id"]))
+    if len(set(samples["driver_code"])) < 2 or not samples["driver_code"].isin(driver_ids).all():
+        raise ValueError("Provide traces for at least two Ferrari drivers from the selected weekend.")
+
+    samples["driver_id"] = samples["driver_code"].map(driver_ids)
+    samples["lap_time_s"] = pd.to_numeric(samples["lap_time_s"], errors="coerce")
+    samples["lap_number"] = pd.to_numeric(samples["lap_number"], errors="coerce")
+    if not samples["lap_time_s"].map(isfinite).all() or (samples["lap_time_s"] <= 0).any():
+        raise ValueError("Lap times must be finite and positive.")
+    if (not samples["lap_number"].map(isfinite).all()
+            or (samples["lap_number"] <= 0).any()
+            or (samples["lap_number"] % 1 != 0).any()):
+        raise ValueError("Lap numbers must be positive integers.")
+    by_driver = samples.groupby("driver_id")
+    if (by_driver[["lap_number", "lap_time_s"]].nunique() != 1).any().any():
+        raise ValueError("The CSV must contain one timed lap per driver.")
+    lap_times = by_driver["lap_time_s"].first().to_dict()
+
+    qualifying = storage.get_event_rows("qualifying", event_id)
+    conflicts = qualifying[qualifying["driver_id"].isin(lap_times) & (qualifying["team_id"] != "ferrari")]
+    if not conflicts.empty:
+        raise ValueError("A driver in the CSV has a different team in the saved qualifying results.")
+
+    samples = samples.rename(columns={"speed_kmh": "speed_kph"})
+    samples["sample_idx"] = samples.index
+    samples["qualifying_best_s"] = samples["lap_time_s"]
+    traces = prepare_driver_traces(samples)
+    if len(traces) != len(lap_times):
+        raise ValueError("Each Ferrari driver must have at least two usable samples.")
+
+    rows = []
+    for trace in traces:
+        clean = trace["samples"].reset_index(drop=True)
+        rows.append(clean.assign(driver_id=trace["driver_id"], sample_idx=clean.index))
+    total = storage.save_ferrari_qualifying_telemetry(event_id, pd.concat(rows), lap_times)
+    print(f"Saved {total} qualifying telemetry samples for event {event_id}.")
+
+
 def parse_arguments():
     """Read command-line arguments."""
 
@@ -480,13 +538,24 @@ def parse_arguments():
     parser.add_argument(
         "--round", type=int, nargs="+"
     )
+    parser.add_argument(
+        "--telemetry-csv", type=Path,
+        help="Import a Ferrari qualifying export into one previously loaded round.",
+    )
 
-    return parser.parse_args()
+    args = parser.parse_args()
+    if args.telemetry_csv and len(args.round or []) != 1:
+        parser.error("--telemetry-csv requires exactly one --round.")
+    return args
 
 def main():
     args = parse_arguments()
 
     storage = F1Storage()
+    if args.telemetry_csv:
+        import_qualifying_telemetry(storage, args.season, args.round[0], args.telemetry_csv)
+        return
+
     config = load_data(CONFIG_PATH)
 
     rounds = args.round or finished_rounds(args.season)

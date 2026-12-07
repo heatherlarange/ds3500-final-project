@@ -24,10 +24,12 @@ def prepare_driver_traces(samples):
             continue
 
         ordered = driver_samples.sort_values("distance_m")
+        qualifying_best = ordered["qualifying_best_s"].iloc[0]
         traces.append({
             "driver_id": driver_id,
             "driver_code": ordered["driver_code"].iloc[0],
             "peak_speed_kph": float(ordered["speed_kph"].max()),
+            "qualifying_best_s": float(qualifying_best) if pd.notna(qualifying_best) else None,
             "samples": ordered[TRACE_COLUMNS],
         })
     return traces

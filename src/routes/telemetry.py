@@ -7,6 +7,12 @@ from src.utils import df_to_records
 router = APIRouter(prefix="/telemetry", tags=["circuit telemetry"])
 
 
+@router.get("/sessions")
+def list_sessions():
+    """Return the sessions that can be selected on the circuit page."""
+    return df_to_records(deps.storage.get_ferrari_telemetry_sessions())
+
+
 @router.get("/{event_id}/traces")
 def get_traces(event_id: int, session_type: Literal["Q", "R"] = "Q"):
     """Return the available Ferrari traces for one event and session."""
