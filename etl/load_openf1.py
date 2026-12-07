@@ -5,6 +5,7 @@ from math import isfinite
 from pathlib import Path
 
 from analysis.telemetry import prepare_driver_traces
+from analysis import degradation
 from src.storage import F1Storage
 
 from data_pipeline import load_data
@@ -431,6 +432,9 @@ def load_race(storage, config, season, round_number):
     save_strategy(
         storage, event_id, data, driver_map
     )
+
+    fits = degradation.fit_degradation(storage.get_event_rows("laps", event_id))
+    storage.replace_event_rows("degradation_fits", event_id, fits)
 
     print("Successfully loaded:", race["raceName"])
 
