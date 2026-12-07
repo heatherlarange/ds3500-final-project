@@ -51,6 +51,18 @@ RACE_PACE_LAP_COLUMNS = """
     l.is_pit_in_lap AS pit_in, l.is_pit_out_lap AS pit_out, l.track_status
 """
 
+DEGRADATION_LAP_COLUMNS = """
+    l.driver_id, l.lap_number, l.lap_time_s, l.stint, l.compound, l.tyre_life,
+    l.track_status, l.is_pit_in_lap, l.is_pit_out_lap, l.is_accurate
+"""
+
+DEGRADATION_FIT_COLUMNS = """
+    f.driver_id, COALESCE(NULLIF(d.code, ''), f.driver_id) AS driver_code,
+    r.team_id, t.team_name, t.team_color,
+    f.stint_number, f.compound, f.deg_rate_s_per_lap, f.intercept_s,
+    f.r_squared, f.n_laps, f.fuel_corrected, f.fuel_effect_s_per_lap
+"""
+
 
 def placeholders(n):
     return ", ".join("?" * n)
@@ -308,4 +320,48 @@ class F1Storage:
             HAVING COUNT(DISTINCT t.driver_id) >= 2
             ORDER BY e.season DESC, e.round, t.session_type
             """
+        )
+
+
+    def get_degradation_laps(self, event_id, driver_id):
+        """One driver's laps with the tyre columns the degradation model needs."""
+        return self.query_df(
+            f"""
+            SELECT {DEGRADATION_LAP_COLUMNS}
+            FROM laps l
+            WHERE l.event_id = ? AND l.driver_id = ?
+            ORDER BY l.lap_number
+            """,
+            (event_id, driver_id),
+        )
+
+    def get_degradation_fits(self, event_id):
+        """Every stint fit for one race, with the driver's team that weekend."""
+        return self.query_df(
+            f"""
+            SELECT {DEGRADATION_FIT_COLUMNS}
+            FROM degradation_fits f
+            JOIN drivers d ON d.driver_id = f.driver_id
+            LEFT JOIN results r ON r.event_id = f.event_id AND r.driver_id = f.driver_id
+            LEFT JOIN teams   t ON t.team_id  = r.team_id
+            WHERE f.event_id = ?
+            ORDER BY r.team_id, f.driver_id, f.stint_number
+            """,
+            (event_id,),
+        )
+
+    def get_season_degradation_fits(self, season):
+        """Every stint fit for every loaded race in a season."""
+        return self.query_df(
+            f"""
+            SELECT e.round, e.event_name, e.circuit_name, {DEGRADATION_FIT_COLUMNS}
+            FROM degradation_fits f
+            JOIN events  e ON e.event_id  = f.event_id
+            JOIN drivers d ON d.driver_id = f.driver_id
+            LEFT JOIN results r ON r.event_id = f.event_id AND r.driver_id = f.driver_id
+            LEFT JOIN teams   t ON t.team_id  = r.team_id
+            WHERE e.season = ?
+            ORDER BY e.round, f.driver_id, f.stint_number
+            """,
+            (season,),
         )

@@ -21,7 +21,7 @@ from src import (
     setup_logging,
 )
 from src import deps
-from src.routes import race_pace, telemetry, strategy
+from src.routes import degradation, race_pace, telemetry, strategy
 
 
 setup_logging(verbose=True)
@@ -32,6 +32,8 @@ app.middleware("http")(log_requests)
 
 # One router per feature. Uncomment each line once that file defines `router`.
 app.include_router(race_pace.router)
+# app.include_router(strategy.router)
+app.include_router(degradation.router)
 app.include_router(telemetry.router)
 app.include_router(strategy.router)
 
