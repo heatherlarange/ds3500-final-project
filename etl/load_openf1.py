@@ -617,6 +617,34 @@ def load_ferrari_qualifying(storage, event_id, session_key):
     save_qualifying_samples(storage, event_id, pd.concat(traces, ignore_index=True))
 
 
+def load_ferrari_race_telemetry(storage, event_id, session_key):
+    """Store each Ferrari driver's fastest recorded race lap."""
+    drivers = fetch_data("drivers", session_key=session_key)
+    ferrari = drivers.loc[drivers["team_name"] == "Ferrari"].drop_duplicates("driver_number")
+    if len(ferrari) < 2:
+        raise ValueError("Fewer than two Ferrari drivers in the race.")
+    stored = storage.get_drivers(event_id)
+    driver_ids = dict(zip(stored.loc[stored["team_id"] == "ferrari", "code"],
+                          stored.loc[stored["team_id"] == "ferrari", "driver_id"]))
+    rows = []
+    for driver in ferrari.itertuples(index=False):
+        if driver.name_acronym not in driver_ids:
+            raise ValueError(f"Missing Ferrari race result for {driver.name_acronym}.")
+        samples = load_qualifying_lap(session_key, int(driver.driver_number), driver.name_acronym)
+        samples = samples.rename(columns={"speed_kmh": "speed_kph"}).assign(
+            driver_id=driver_ids[driver.name_acronym],
+            driver_code=driver.name_acronym,
+            sample_idx=range(len(samples)),
+            qualifying_best_s=None,
+        )
+        trace = prepare_driver_traces(samples)
+        if len(trace) != 1:
+            raise ValueError(f"Incomplete race telemetry for {driver.name_acronym}.")
+        clean = trace[0]["samples"].reset_index(drop=True)
+        rows.append(clean.assign(driver_id=driver_ids[driver.name_acronym], sample_idx=clean.index))
+    storage.save_ferrari_race_telemetry(event_id, pd.concat(rows, ignore_index=True))
+
+
 def parse_arguments():
     """Read command-line arguments."""
 
@@ -644,6 +672,10 @@ def parse_arguments():
         "--race-only", action="store_true",
         help="Load race data without fetching Ferrari qualifying traces.",
     )
+    telemetry.add_argument(
+        "--race-telemetry-only", action="store_true",
+        help="Add Ferrari race-lap telemetry to already loaded weekends.",
+    )
 
     args = parser.parse_args()
     if args.telemetry_csv and len(args.round or []) != 1:
@@ -662,17 +694,18 @@ def main():
 
     events = {row.round: row for row in storage.get_events(args.season).itertuples(index=False)}
     rounds = args.round or (
-        list(events) if args.qualifying_telemetry_only else finished_rounds(args.season)
+        list(events) if args.qualifying_telemetry_only or args.race_telemetry_only else finished_rounds(args.season)
     )
     if args.season == 2024:
         rounds = [round_number for round_number in rounds if 1 <= round_number <= 10]
-    config = None if args.qualifying_telemetry_only else load_data(CONFIG_PATH)
+    config = None if args.qualifying_telemetry_only or args.race_telemetry_only else load_data(CONFIG_PATH)
     loaded = storage.get_ferrari_telemetry_sessions()
     qualifying_done = set(loaded.loc[loaded["session_type"] == "Q", "event_id"])
+    race_done = set(loaded.loc[loaded["session_type"] == "R", "event_id"])
     sessions = None
     failed = False
     for round_number in rounds:
-        if not args.qualifying_telemetry_only:
+        if not args.qualifying_telemetry_only and not args.race_telemetry_only:
             try:
                 load_race(storage, config, args.season, round_number)
                 events = {
@@ -685,6 +718,21 @@ def main():
                 continue
 
         if args.race_only:
+            continue
+        if not args.qualifying_telemetry_only:
+            try:
+                event = events.get(round_number)
+                if event is None:
+                    raise ValueError("Load the race weekend first.")
+                if event.event_id in race_done:
+                    print(f"Ferrari race telemetry already loaded: {event.event_name}")
+                    continue
+                race = fetch_jolpica_race(args.season, round_number)
+                load_ferrari_race_telemetry(storage, event.event_id, find_session_key(race))
+                print(f"Successfully loaded Ferrari race telemetry: {event.event_name}")
+            except Exception as error:
+                failed = True
+                print(f"Failed to load race telemetry for round {round_number}: {error}")
             continue
         try:
             event = events.get(round_number)

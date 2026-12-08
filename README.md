@@ -80,11 +80,11 @@ streamlit run frontend/app.py                 # terminal 2
 
 ## Ferrari circuit telemetry demo
 
-The OpenF1 loader fetches race data and Ferrari qualifying telemetry by default.
-It selects the fastest timed lap reported for each Ferrari driver, matches speed
+The OpenF1 loader fetches race data and Ferrari race telemetry by default.
+It selects the fastest recorded race lap for each Ferrari driver, matches speed
 and brake readings to position by timestamp, and estimates distance along the lap.
-Qualifying sessions already in the database are kept. Use `--race-only` to skip
-qualifying telemetry or `--qualifying-telemetry-only` to backfill existing races.
+Race sessions already in the database are kept. Use `--race-only` to skip
+telemetry or `--race-telemetry-only` to backfill existing races.
 
 Run these from the repository root with the project environment active:
 
@@ -96,7 +96,7 @@ python -m uvicorn main:app --reload
 If the race weekends are already loaded, add their qualifying traces with:
 
 ```bash
-python -m etl.load_openf1 --season 2024 --round 1 2 3 4 5 6 7 8 9 10 --qualifying-telemetry-only
+python -m etl.load_openf1 --season 2024 --round 1 2 3 4 5 6 7 8 9 10 --race-telemetry-only
 ```
 
 You can also import a CSV for one previously loaded round using
