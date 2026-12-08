@@ -8,7 +8,7 @@ import pandas as pd
 import plotly.express as px
 import streamlit as st
 
-from api import fetch
+from api import driver_names, fetch
 
 st.title("Race Pace: Head to Head")
 
@@ -25,16 +25,15 @@ event = st.selectbox("Race", events, format_func=lambda e: e["event_name"])
 event_id = event["event_id"]
 
 # ---- Choose the two drivers ----
-# The API gives Jolpica ids ('leclerc'); show the 3-letter code ('LEC') instead
-drivers = fetch(f"/events/{event_id}/drivers")
-code = {d["driver_id"]: d["code"] or d["driver_id"] for d in drivers}
-driver_ids = list(code)
+# The API gives Jolpica ids ('leclerc'); show full names ('Charles Leclerc') instead
+names = driver_names(event_id)
+driver_ids = list(names)
 
 # Side by side so it looks like a matchup
 col1, col2 = st.columns(2)
-driver_1 = col1.selectbox("Driver 1", driver_ids, index=0, format_func=code.get)
+driver_1 = col1.selectbox("Driver 1", driver_ids, index=0, format_func=names.get)
 driver_2 = col2.selectbox(
-    "Driver 2", driver_ids, index=min(1, len(driver_ids) - 1), format_func=code.get
+    "Driver 2", driver_ids, index=min(1, len(driver_ids) - 1), format_func=names.get
 )
 
 # Comparing someone to themselves doesn't make sense, so stop here
@@ -46,7 +45,7 @@ laps = fetch(f"/race-pace/{event_id}/laps", driver_1=driver_1, driver_2=driver_2
 summary = fetch(f"/race-pace/{event_id}/summary", driver_1=driver_1, driver_2=driver_2)
 
 h2h = pd.DataFrame(laps["laps"])
-h2h["driver"] = h2h["driver"].map(code)
+h2h["driver"] = h2h["driver"].map(names)
 
 # ---- The main answer: how big was the gap? ----
 st.metric(
@@ -54,7 +53,7 @@ st.metric(
     f"{summary['gap_s']:.3f} s/lap",
     help="Excludes lap 1, pit laps, safety car/VSC laps, and big outliers.",
 )
-st.write(f"**{code[summary['faster']]}** was faster on clean laps.")
+st.write(f"**{names[summary['faster']]}** was faster on clean laps.")
 
 # ---- Chart 1: lap times through the race ----
 # Lower on the chart = faster lap
@@ -76,11 +75,11 @@ st.plotly_chart(fig_box, use_container_width=True)
 
 with st.expander("Summary table"):
     stats = pd.DataFrame(summary["stats"])
-    stats["driver"] = stats["driver"].map(code)
+    stats["driver"] = stats["driver"].map(names)
     st.dataframe(stats, hide_index=True)
 
 # ---- Season trend: the gap at every race, not just one ----
-st.header(f"Season trend: {code[driver_1]} vs {code[driver_2]}, {year}")
+st.header(f"Season trend: {names[driver_1]} vs {names[driver_2]}, {year}")
 st.caption(
     "The gap at every race loaded for this season, as a % of lap time "
     "so short and long tracks count equally."
@@ -95,14 +94,14 @@ if st.checkbox("Show the whole season"):
     if season.empty:
         st.info("No races found where both drivers have clean laps.")
     else:
-        season["faster"] = season["faster"].map(code)
+        season["faster"] = season["faster"].map(names)
 
         # One bar per race, colored by whoever was faster that weekend
         fig_season = px.bar(
             season, x="race", y="gap_pct", color="faster",
             labels={
                 "race": "Race",
-                "gap_pct": f"Gap (%) — above 0 = {code[driver_1]} faster",
+                "gap_pct": f"Gap (%) — above 0 = {names[driver_1]} faster",
                 "faster": "Faster driver",
             },
         )
@@ -112,6 +111,6 @@ if st.checkbox("Show the whole season"):
         # Quick scoreboard under the chart
         wins = (season["gap_pct"] > 0).sum()
         st.write(
-            f"**{code[driver_1]}** was faster at {wins} of {len(season)} races; "
-            f"**{code[driver_2]}** at {len(season) - wins}."
+            f"**{names[driver_1]}** was faster at {wins} of {len(season)} races; "
+            f"**{names[driver_2]}** at {len(season) - wins}."
         )
