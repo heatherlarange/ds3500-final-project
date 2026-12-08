@@ -239,7 +239,10 @@ def parse_arguments():
     parser.add_argument("--round", "-r", type=int, nargs="*",
                         help="Round number(s). Leave out to load every finished race.")
     parser.add_argument("--verbose", "-v", action="store_true", help="DEBUG logging")
-    return parser.parse_args()
+    args = parser.parse_args()
+    if args.season == 2024 and any(round_number not in range(1, 11) for round_number in args.round or []):
+        parser.error("The 2024 dataset is restricted to rounds 1–10.")
+    return args
 
 
 def main():
@@ -255,6 +258,8 @@ def main():
     storage = F1Storage()
 
     rounds = args.round or finished_rounds(args.season)
+    if args.season == 2024:
+        rounds = [round_number for round_number in rounds if 1 <= round_number <= 10]
     failed = []
     for round_number in rounds:
         # One bad race shouldn't stop a whole season from loading

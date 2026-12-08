@@ -89,14 +89,14 @@ qualifying telemetry or `--qualifying-telemetry-only` to backfill existing races
 Run these from the repository root with the project environment active:
 
 ```bash
-python -m etl.load_openf1 --season 2024 --round 1 16
+python -m etl.load_openf1 --season 2024 --round 1 2 3 4 5 6 7 8 9 10
 python -m uvicorn main:app --reload
 ```
 
 If the race weekends are already loaded, add their qualifying traces with:
 
 ```bash
-python -m etl.load_openf1 --season 2024 --round 1 16 --qualifying-telemetry-only
+python -m etl.load_openf1 --season 2024 --round 1 2 3 4 5 6 7 8 9 10 --qualifying-telemetry-only
 ```
 
 You can also import a CSV for one previously loaded round using
@@ -128,6 +128,9 @@ pit-stop performance between two drivers in a selected race.
 
 Race data is collected using OpenF1 and Jolpica and stored
 in the existing SQLite database.
+
+Both loaders restrict 2024 imports to rounds 1–10. Existing local data
+outside that range remains until removed separately.
 
 ```bash
 python -m etl.load_openf1 --season 2024 --round 1
