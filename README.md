@@ -32,13 +32,13 @@ ds3500-final-project/
 │   ├── utils.py                #   logging setup + df_to_records (NaN → None for JSON)
 │   └── routes/                 #   one FastAPI router per feature: request → cache → storage → analysis → JSON
 │       ├── race_pace.py        #     Feature 1: /race-pace/...                ✅ done
-│       ├── strategy.py         #     Feature 2: stints, pit stops, positions gained
+│       ├── strategy.py         #     Feature 2: tire stints and pit-stop comparisons ✅ done
 │       ├── degradation.py      #     Feature 3: degradation rates per compound
 │       └── telemetry.py        #     Feature 4: speed traces, braking zones
 │
 ├── analysis/                   # pure pandas / modeling logic: no SQL, no FastAPI, no Streamlit
 │   ├── race_pace.py            #   clean laps, head-to-head, pace gap, season trend     ✅ done
-│   ├── strategy.py             #   build stints, detect pit stops, compare strategies
+│   ├── strategy.py             #   build stints, detect pit stops, summarize strategies ✅ done
 │   ├── degradation.py          #   fuel correction + regression of lap time vs tyre age
 │   └── telemetry.py            #   downsample telemetry, speed/braking comparisons
 │
@@ -48,7 +48,7 @@ ds3500-final-project/
 │   ├── charts.py               #   shared team colors, compound colors, chart styling
 │   └── pages/                  #   one page per feature (Streamlit builds the sidebar from this folder)
 │       ├── race_pace.py        #     Feature 1                                         ✅ done
-│       ├── pit_strategy.py     #     Feature 2
+│       ├── pit_strategy.py     #     Feature 2: strategy comparisons                       ✅ done
 │       ├── tire_degradation.py #     Feature 3
 │       └── circuit_telemetry.py#     Feature 4
 │
@@ -98,3 +98,56 @@ In a second terminal, run `python -m streamlit run frontend/app.py` and open
 weekend. The CSV import is local to `data/f1.db` and replaces only the supplied
 drivers' qualifying traces for that event. Restart the servers if you import
 telemetry after opening the page, since the API and frontend cache responses.
+
+## Pit-Stop Strategy Analysis — Liam Steele
+
+This feature allows users to compare tire strategies and
+pit-stop performance between two drivers in a selected race.
+
+### Features
+- Interactive tire stint timeline
+- Tire compound and stint length comparisons
+- Individual pit-stop duration comparisons
+- Total and average pit-lane time
+- Average lap times across tire stints
+- Handling of missing durations and zero-stop drivers
+
+### Data Loading
+
+Race data is collected using OpenF1 and Jolpica and stored
+in the existing SQLite database.
+
+```bash
+python -m etl.load_openf1 --season 2024 --round 1
+```
+
+### Implementation
+- `analysis/strategy.py`: Strategy calculations
+- `src/routes/strategy.py`: API endpoint and caching
+- `frontend/pages/pit_strategy.py`: Interactive visualizations
+- `etl/load_openf1.py`: Alternative data loader
+- `tests/test_strategy.py`: Automated tests
+
+### API Endpoint
+
+GET /strategy/{event_id}?driver_1=leclerc&driver_2=sainz
+
+Responses are cached for 10 minutes using the event ID
+and both driver IDs.
+
+### Testing
+
+```bash
+python -m pytest tests/test_strategy.py -v
+```
+
+All 7 strategy tests passed.
+All 20 project tests passed.
+
+### Limitations
+
+Pit-stop durations represent total pit-lane time rather
+than stationary tire-changing time. Missing durations
+are excluded from timing calculations. Safety car laps
+may remain when track-status data is unavailable.
+OpenF1 data loading is subject to API rate limits.

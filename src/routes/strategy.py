@@ -87,7 +87,7 @@ def get_strategy(event_id: int, driver_1: str, driver_2: str):
             )
 
         # Calculate pit-stop statistics
-        summary = pit_stop_summary(pit_stops)
+        summary = pit_stop_summary(pit_stops, selected)
 
         # Return JSON-compatible records
         return {
