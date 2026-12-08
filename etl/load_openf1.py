@@ -648,6 +648,8 @@ def parse_arguments():
     args = parser.parse_args()
     if args.telemetry_csv and len(args.round or []) != 1:
         parser.error("--telemetry-csv requires exactly one --round.")
+    if args.season == 2024 and any(round_number not in range(1, 11) for round_number in args.round or []):
+        parser.error("The 2024 dataset is restricted to rounds 1–10.")
     return args
 
 def main():
@@ -662,6 +664,8 @@ def main():
     rounds = args.round or (
         list(events) if args.qualifying_telemetry_only else finished_rounds(args.season)
     )
+    if args.season == 2024:
+        rounds = [round_number for round_number in rounds if 1 <= round_number <= 10]
     config = None if args.qualifying_telemetry_only else load_data(CONFIG_PATH)
     loaded = storage.get_ferrari_telemetry_sessions()
     qualifying_done = set(loaded.loc[loaded["session_type"] == "Q", "event_id"])
