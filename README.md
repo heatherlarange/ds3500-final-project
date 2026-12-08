@@ -80,21 +80,32 @@ streamlit run frontend/app.py                 # terminal 2
 
 ## Ferrari circuit telemetry demo
 
-Use a CSV from one qualifying session with one timed lap per Ferrari driver.
-Required columns: `driver,lap_number,lap_time_s,distance_m,speed_kmh,brake,x,y`.
-The brake indicator is 0 or 1. The export used for the Monza demo contains
-Charles Leclerc and Carlos Sainz samples from OpenF1.
+The OpenF1 loader fetches race data and Ferrari qualifying telemetry by default.
+It selects the fastest timed lap reported for each Ferrari driver, matches speed
+and brake readings to position by timestamp, and estimates distance along the lap.
+Qualifying sessions already in the database are kept. Use `--race-only` to skip
+qualifying telemetry or `--qualifying-telemetry-only` to backfill existing races.
 
 Run these from the repository root with the project environment active:
 
 ```bash
-python -m etl.load_openf1 --season 2024 --round 16
-python -m etl.load_openf1 --season 2024 --round 16 --telemetry-csv /path/to/monza-qualifying.csv
+python -m etl.load_openf1 --season 2024 --round 1 16
 python -m uvicorn main:app --reload
 ```
 
+If the race weekends are already loaded, add their qualifying traces with:
+
+```bash
+python -m etl.load_openf1 --season 2024 --round 1 16 --qualifying-telemetry-only
+```
+
+You can also import a CSV for one previously loaded round using
+`--telemetry-csv /path/to/qualifying.csv`. The CSV needs one timed lap per
+Ferrari driver, with columns
+`driver,lap_number,lap_time_s,distance_m,speed_kmh,brake,x,y` and a brake flag
+of 0 or 1.
+
 In a second terminal, run `python -m streamlit run frontend/app.py` and open
-**Circuit Speed and Braking**. The first command is needed once per race
-weekend. The CSV import is local to `data/f1.db` and replaces only the supplied
-drivers' qualifying traces for that event. Restart the servers if you import
-telemetry after opening the page, since the API and frontend cache responses.
+**Circuit Speed and Braking**. Imports are local to `data/f1.db`. If a page
+still lists old sessions after an import, clear Streamlit's cache or restart
+the dashboard.
