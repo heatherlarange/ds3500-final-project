@@ -112,13 +112,16 @@ def detect_pit_stops(laps):
         "compound_after",
     ])
     
-def pit_stop_summary(pit_stops):
+def pit_stop_summary(pit_stops, drivers=None):
     """Summarize pit-stop statistics for each driver."""
 
     rows = []
 
-    for driver, group in pit_stops.groupby("driver_id"):
+    if drivers is None:
+        drivers = pit_stops["driver_id"].unique()
 
+    for driver in drivers:
+        group = pit_stops[pit_stops["driver_id"] == driver]
         rows.append({
             "driver_id": driver,
             "total_stops": len(group),
