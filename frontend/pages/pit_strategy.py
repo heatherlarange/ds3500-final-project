@@ -8,7 +8,7 @@ import streamlit as st
 from api import fetch
 import plotly.graph_objects as go
 
-st.title("Pit-Stop Strategy")
+st.title("Ferrari Pit-Stop Strategy")
 
 st.write(
     "Compare tire stints and pit-stop performance between two drivers."
@@ -36,6 +36,11 @@ event = st.selectbox(
 event_id = event["event_id"]
 
 drivers = fetch(f"/events/{event_id}/drivers")
+
+drivers = [
+    driver for driver in drivers
+    if driver["team_id"] == "ferrari"
+]
 
 if len(drivers) < 2:
     st.info("Not enough drivers available for comparison.")
@@ -126,7 +131,10 @@ fig.update_layout(
 
 st.plotly_chart(fig, use_container_width=True)
 
-st.dataframe(stints)
+stint_table = stints.drop(columns=["event_id"]).copy()
+stint_table["driver_id"] = stint_table["driver_id"].map(driver_names)
+stint_table = stint_table.rename(columns={"driver_id": "Driver"})
+st.dataframe(stint_table, hide_index=True)
 
 st.subheader("Pit Stop Comparison")
 
@@ -154,7 +162,10 @@ else:
 
     st.plotly_chart(fig, use_container_width=True)
 
-    st.dataframe(pit_stops, hide_index=True)
+    st.dataframe(
+        pit_stops.drop(columns=["event_id", "driver_id"]),
+        hide_index=True
+    )
 
 st.subheader("Strategy Summary")
 
