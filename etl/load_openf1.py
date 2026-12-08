@@ -479,7 +479,11 @@ def import_qualifying_telemetry(storage, season, round_number, csv_path):
         raise ValueError("Load the race weekend with the OpenF1 ETL before importing telemetry.")
     event_id = int(matching.iloc[0]["event_id"])
 
-    samples = pd.read_csv(csv_path)
+    save_qualifying_samples(storage, event_id, pd.read_csv(csv_path))
+
+
+def save_qualifying_samples(storage, event_id, samples):
+    """Validate and store one complete qualifying comparison."""
     required = {"driver", "lap_number", "lap_time_s", "distance_m", "speed_kmh", "brake", "x", "y"}
     missing = required.difference(samples.columns)
     if missing:
@@ -528,6 +532,91 @@ def import_qualifying_telemetry(storage, season, round_number, csv_path):
     print(f"Saved {total} qualifying telemetry samples for event {event_id}.")
 
 
+def qualifying_sessions_by_race_date(season):
+    """Match qualifying to the main race in the same OpenF1 meeting."""
+    sessions = fetch_data("sessions", year=season)
+    if sessions.empty:
+        return {}
+    if "is_cancelled" in sessions:
+        sessions = sessions.loc[~sessions["is_cancelled"].eq(True)]
+    races = sessions.loc[sessions["session_name"] == "Race"]
+    qualifying = sessions.loc[sessions["session_name"] == "Qualifying"]
+    matching = races.merge(qualifying, on="meeting_key", suffixes=("_race", "_qualifying"))
+    race_dates = matching["date_start_race"].str[:10]
+    return dict(zip(race_dates, matching["session_key_qualifying"]))
+
+
+def load_qualifying_lap(session_key, driver_number, driver_code):
+    """Build CSV-shaped samples from the driver's fastest timed lap."""
+    laps = fetch_data("laps", session_key=session_key, driver_number=driver_number)
+    if laps.empty:
+        raise ValueError(f"No qualifying laps for {driver_code}.")
+    durations = pd.to_numeric(laps["lap_duration"], errors="coerce")
+    usable = laps.loc[laps["date_start"].notna() & ~laps["is_pit_out_lap"].eq(True)]
+    durations = durations.loc[usable.index]
+    durations = durations.loc[(durations > 0) & durations.map(isfinite)]
+    if durations.empty:
+        raise ValueError(f"No timed qualifying lap for {driver_code}.")
+    best = usable.loc[durations.idxmin()]
+    start = pd.to_datetime(best["date_start"], utc=True)
+    duration = float(durations.min())
+    end = start + pd.to_timedelta(duration, unit="s")
+    params = {
+        "session_key": session_key,
+        "driver_number": driver_number,
+        "date>": start.isoformat(),
+        "date<": end.isoformat(),
+    }
+    car = fetch_data("car_data", **params)
+    position = fetch_data("location", **params)
+    if car.empty or position.empty:
+        raise ValueError(f"Missing speed or position data for {driver_code}'s fastest lap.")
+
+    for frame in (car, position):
+        frame["date"] = pd.to_datetime(frame["date"], utc=True, format="ISO8601", errors="coerce")
+        frame.dropna(subset=["date"], inplace=True)
+        frame.sort_values("date", inplace=True)
+    car = car.loc[car["date"].between(start, end), ["date", "speed", "brake"]]
+    car = car.loc[car["speed"].ge(0) & car["brake"].isin([0, 100])]
+    car = car.drop_duplicates(subset=["date"])
+    elapsed = (car["date"] - start).dt.total_seconds()
+    intervals = elapsed.diff()
+    if (len(car) < 2 or elapsed.iloc[0] > 1.5 or duration - elapsed.iloc[-1] > 1.5
+            or intervals.max() > 2):
+        raise ValueError(f"Incomplete speed trace for {driver_code}'s fastest lap.")
+
+    # Estimate distance by integrating recorded speed over elapsed time.
+    speed_mps = car["speed"] / 3.6
+    mean_speed = (speed_mps + speed_mps.shift()) / 2
+    car = car.assign(elapsed_s=elapsed, distance_m=(mean_speed * intervals).fillna(0).cumsum())
+    points = position[["date", "x", "y"]].dropna(subset=["x", "y"])
+    points = points.assign(elapsed_s=(points["date"] - start).dt.total_seconds())
+    samples = pd.merge_asof(
+        car, points[["elapsed_s", "x", "y"]], on="elapsed_s", direction="nearest", tolerance=0.5,
+    ).dropna(subset=["x", "y"])
+    if len(samples) < 0.9 * len(car):
+        raise ValueError(f"Incomplete position trace for {driver_code}'s fastest lap.")
+    return samples.rename(columns={"speed": "speed_kmh"}).assign(
+        driver=driver_code, lap_number=best["lap_number"], lap_time_s=duration,
+        brake=samples["brake"].eq(100).astype(int),
+    )
+
+
+def load_ferrari_qualifying(storage, event_id, session_key):
+    """Fetch both Ferrari traces before writing either one."""
+    drivers = fetch_data("drivers", session_key=session_key)
+    if drivers.empty:
+        raise ValueError("No qualifying drivers found.")
+    ferrari = drivers.loc[drivers["team_name"] == "Ferrari"].drop_duplicates("driver_number")
+    if len(ferrari) < 2:
+        raise ValueError("Fewer than two Ferrari drivers in qualifying.")
+    traces = [
+        load_qualifying_lap(session_key, int(driver.driver_number), driver.name_acronym)
+        for driver in ferrari.itertuples(index=False)
+    ]
+    save_qualifying_samples(storage, event_id, pd.concat(traces, ignore_index=True))
+
+
 def parse_arguments():
     """Read command-line arguments."""
 
@@ -542,9 +631,18 @@ def parse_arguments():
     parser.add_argument(
         "--round", type=int, nargs="+"
     )
-    parser.add_argument(
+    telemetry = parser.add_mutually_exclusive_group()
+    telemetry.add_argument(
         "--telemetry-csv", type=Path,
         help="Import a Ferrari qualifying export into one previously loaded round.",
+    )
+    telemetry.add_argument(
+        "--qualifying-telemetry-only", action="store_true",
+        help="Add Ferrari qualifying traces to loaded rounds without reloading race data.",
+    )
+    telemetry.add_argument(
+        "--race-only", action="store_true",
+        help="Load race data without fetching Ferrari qualifying traces.",
     )
 
     args = parser.parse_args()
@@ -560,23 +658,50 @@ def main():
         import_qualifying_telemetry(storage, args.season, args.round[0], args.telemetry_csv)
         return
 
-    config = load_data(CONFIG_PATH)
-
-    rounds = args.round or finished_rounds(args.season)
-    
+    events = {row.round: row for row in storage.get_events(args.season).itertuples(index=False)}
+    rounds = args.round or (
+        list(events) if args.qualifying_telemetry_only else finished_rounds(args.season)
+    )
+    config = None if args.qualifying_telemetry_only else load_data(CONFIG_PATH)
+    loaded = storage.get_ferrari_telemetry_sessions()
+    qualifying_done = set(loaded.loc[loaded["session_type"] == "Q", "event_id"])
+    sessions = None
+    failed = False
     for round_number in rounds:
-        try:
-            load_race(
-                storage,
-                config,
-                args.season,
-                round_number
-            )
+        if not args.qualifying_telemetry_only:
+            try:
+                load_race(storage, config, args.season, round_number)
+                events = {
+                    row.round: row
+                    for row in storage.get_events(args.season).itertuples(index=False)
+                }
+            except Exception as error:
+                failed = True
+                print(f"Failed to load race round {round_number}: {error}")
+                continue
 
+        if args.race_only:
+            continue
+        try:
+            event = events.get(round_number)
+            if event is None:
+                raise ValueError("Load the race weekend first.")
+            if event.event_id in qualifying_done:
+                print(f"Ferrari qualifying telemetry already loaded: {event.event_name}")
+                continue
+            if sessions is None:
+                sessions = qualifying_sessions_by_race_date(args.season)
+            session_key = sessions.get(event.event_date)
+            if session_key is None:
+                raise ValueError("No matching main qualifying session in OpenF1.")
+            load_ferrari_qualifying(storage, event.event_id, int(session_key))
+            qualifying_done.add(event.event_id)
+            print(f"Successfully loaded Ferrari qualifying telemetry: {event.event_name}")
         except Exception as error:
-            print("Failed to load round:", round_number)
-            print(error)
+            failed = True
+            print(f"Failed to load qualifying telemetry for round {round_number}: {error}")
+    return int(failed)
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())
