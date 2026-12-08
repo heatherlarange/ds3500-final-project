@@ -301,6 +301,17 @@ class F1Storage:
             )
         return len(rows)
 
+    def save_ferrari_race_telemetry(self, event_id, samples):
+        """Replace both drivers' race traces together."""
+        columns, _ = self.table_spec("telemetry")
+        rows = self.to_rows(samples.assign(event_id=event_id, session_type="R"), columns)
+        with self.connect() as connection:
+            connection.execute("DELETE FROM telemetry WHERE event_id = ? AND session_type = 'R'", (event_id,))
+            connection.executemany(
+                f"INSERT INTO telemetry ({', '.join(columns)}) VALUES ({placeholders(len(columns))})",
+                rows,
+            )
+
     def get_ferrari_telemetry_sessions(self):
         """List event and session choices with at least two stored Ferrari traces."""
         return self.query_df(

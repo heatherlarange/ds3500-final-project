@@ -1,5 +1,3 @@
-"""Compare Ferrari drivers using the team's shared API."""
-
 import matplotlib.pyplot as plt
 import pandas as pd
 import streamlit as st
@@ -73,9 +71,9 @@ def session_label(session):
 
 def render():
     st.title("Ferrari Circuit Speed and Braking")
-    sessions = fetch("/telemetry/sessions")
+    sessions = [session for session in fetch("/telemetry/sessions") if session["session_type"] == "R"]
     if not sessions:
-        st.info("No Ferrari telemetry sessions are loaded yet. See the demo instructions in the README.")
+        st.info("No Ferrari race telemetry is loaded yet. See the demo instructions in the README.")
         return
 
     session = st.selectbox("Event and session", sessions, format_func=session_label)
@@ -115,6 +113,7 @@ def render():
         summary.append(row)
 
     st.dataframe(pd.DataFrame(summary), hide_index=True)
+    st.caption("Each trace shows the driver's fastest recorded race lap.")
     st.subheader("Speed around the circuit")
     show_circuit(laps, speed_unit)
     st.subheader("Speed and braking by distance")
