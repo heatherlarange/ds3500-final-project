@@ -2,7 +2,7 @@ import matplotlib.pyplot as plt
 import pandas as pd
 import streamlit as st
 
-from api import fetch
+from api import driver_names, fetch
 
 DRIVER_COLORS = ("#0072B2", "#D55E00")
 BRAKE_COLOR = "#00796B"
@@ -87,7 +87,9 @@ def render():
         st.info("This session needs usable telemetry from two Ferrari drivers.")
         return
 
-    codes = {driver_id: trace["driver_code"] for driver_id, trace in drivers.items()}
+    names = driver_names(session["event_id"])
+    codes = {driver_id: names.get(driver_id, trace["driver_code"])
+             for driver_id, trace in drivers.items()}
     left, right = st.columns(2)
     first = left.selectbox("Driver 1", list(drivers), format_func=codes.get)
     second = right.selectbox(

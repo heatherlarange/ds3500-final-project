@@ -9,7 +9,7 @@ import plotly.express as px
 import plotly.graph_objects as go
 import streamlit as st
 
-from api import fetch
+from api import driver_names, fetch
 
 # Pirelli colors (HARD is gray instead of white so it shows on a light background)
 COMPOUND_COLORS = {
@@ -76,9 +76,8 @@ for _, row in ferrari.iterrows():
 
 # ---- The model itself: scatter + fitted lines for one driver ----
 st.header("Stint regressions")
-drivers = fetch(f"/events/{event_id}/drivers")
-code = {d["driver_id"]: d["code"] or d["driver_id"] for d in drivers}
-driver_id = st.selectbox("Driver", list(code), format_func=code.get)
+names = driver_names(event_id)
+driver_id = st.selectbox("Driver", list(names), format_func=names.get)
 corrected = st.toggle("Fuel-corrected lap times", value=True)
 
 data = fetch(f"/degradation/{event_id}/laps", driver_id=driver_id)

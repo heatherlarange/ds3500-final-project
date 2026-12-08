@@ -36,3 +36,12 @@ def fetch(path, **params):
             detail = str(error)
         st.error(detail)
         st.stop()
+
+
+def driver_names(event_id):
+    """{driver_id: 'Charles Leclerc'} for one race, for dropdowns and chart labels.
+    Falls back to the 3-letter code, then the id, if a name is missing."""
+    return {
+        d["driver_id"]: d.get("name") or d.get("code") or d["driver_id"]
+        for d in fetch(f"/events/{event_id}/drivers")
+    }
