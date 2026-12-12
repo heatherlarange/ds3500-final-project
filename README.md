@@ -1,82 +1,156 @@
 # ds3500-final-project
 
-ds3500-final-project/
-│
-├── main.py                     # FastAPI app: shared endpoints (/health, /seasons, /events/...) + includes each feature's router
-├── requirements.txt            # all Python packages: FastF1, pandas, FastAPI, Streamlit, Plotly, pytest, ...
-├── README.md                   # how to set up, run the ETL, start the API and the app
-├── .gitignore                  # keeps data/, *.db, caches and venvs out of git
-│
-├── etl/                        # EXTRACT + LOAD: FastF1 → cleaned tables → SQLite (run once, offline)
-│   ├── schema.sql              #   every table definition; the contract all SQL depends on
-│   └── load_data.py            #   CLI: python -m etl.load_data --season 2024 --round 1
-│
-├── config/                     # settings, not code
-│   └── pipeline.yaml           #   MP1-style cleaning rules, one section per table (laps, results, qualifying)
-│
-├── data_pipeline/              # MP1: reusable validate → clean → report pipeline
-│   ├── data_loaders.py         #   load CSV / JSON / YAML                          (MP1, unchanged)
-│   ├── data_validator.py       #   required columns + numeric checks               (MP1, unchanged)
-│   ├── data_processor.py       #   duplicates, missing values, outliers, report    (MP1, unchanged)
-│   ├── data_output.py          #   save a DataFrame to CSV                         (MP1, unchanged)
-│   ├── utils.py                #   logging setup, input file checks                (MP1, unchanged)
-│   └── f1_cleaning.py          #   F1 additions: primary keys, compound names, impossible lap times
-│
-├── src/                        # MP2 + MP3: API backend (database, caching, request handling)
-│   ├── database.py             #   SQLite connection (foreign keys on) + runs schema.sql
-│   ├── storage.py              #   F1Storage: ALL SQL lives here (ETL writes + API reads)
-│   ├── cache.py                #   F1Cache: FakeRedis response cache, 10-minute expiry
-│   ├── deps.py                 #   the one shared storage + cache used by main.py and routers
-│   ├── models.py               #   Pydantic request/response models (incl. MP2's ProcessConfig)
-│   ├── middleware.py           #   logs every request with an ID + timing                (MP3, unchanged)
-│   ├── utils.py                #   logging setup + df_to_records (NaN → None for JSON)
-│   └── routes/                 #   one FastAPI router per feature: request → cache → storage → analysis → JSON
-│       ├── race_pace.py        #     Feature 1: /race-pace/...                ✅ done
-│       ├── strategy.py         #     Feature 2: tire stints and pit-stop comparisons ✅ done
-│       ├── degradation.py      #     Feature 3: degradation rates per compound
-│       └── telemetry.py        #     Feature 4: speed traces, braking zones
-│
-├── analysis/                   # pure pandas / modeling logic: no SQL, no FastAPI, no Streamlit
-│   ├── race_pace.py            #   clean laps, head-to-head, pace gap, season trend     ✅ done
-│   ├── strategy.py             #   build stints, detect pit stops, summarize strategies ✅ done
-│   ├── degradation.py          #   fuel correction + regression of lap time vs tyre age
-│   └── telemetry.py            #   downsample telemetry, speed/braking comparisons
-│
-├── frontend/                   # Streamlit app: only draws charts, gets all data from the API
-│   ├── app.py                  #   home page (run: streamlit run frontend/app.py)       (empty)
-│   ├── api.py                  #   fetch(): shared API helper with readable errors
-│   ├── charts.py               #   shared team colors, compound colors, chart styling
-│   └── pages/                  #   one page per feature (Streamlit builds the sidebar from this folder)
-│       ├── race_pace.py        #     Feature 1                                         ✅ done
-│       ├── pit_strategy.py     #     Feature 2: strategy comparisons                       ✅ done
-│       ├── tire_degradation.py #     Feature 3
-│       └── circuit_telemetry.py#     Feature 4
-│
-├── fixtures/                   # small sample data for tests (no FastF1 download needed)
-│   └── sample_laps.csv
-│
-├── tests/                      # pytest, MP3 style: TestClient + temporary database
-│   ├── conftest.py             #   ✚ fixtures: temp F1Storage, fresh cache, API client
-│   ├── test_pipeline.py        #   ✚ clean_table / f1_cleaning
-│   ├── test_analysis.py        #   ✚ analysis functions on fixture laps
-│   └── test_api.py             #   ✚ endpoints, caching, error codes
-│
-├── data/                       # gitignored, built locally by the ETL
-│   ├── f1.db                   #   the SQLite database
-│   └── fastf1_cache/           #   FastF1's downloads, so each race is downloaded once
-│
-└── team/                       # one planning note per team member
+# F1 Ferrari Race Analysis — DS3500 Final Project
 
-FastF1 ─► etl/ ─► data_pipeline/ (MP1 clean + report) ─► data/f1.db
-                                                            │
+An interactive visualization app for analyzing Ferrari's 2024 Formula 1 season (rounds 1–10).
+Users pick a season, race, team or driver in a Streamlit interface. The interface sends HTTP
+requests to a FastAPI backend, which reads cleaned race data from SQLite, runs the analysis,
+caches the response, and returns JSON for the charts.
+
+## Team and Features
+
+| Member | Feature | Branch | Page | Tests |
+|---|---|---|---|---|
+| _[Name]_ | Race Pace Comparison | _[branch]_ | `frontend/pages/race_pace.py` | _[test file]_ |
+| Liam Steele | Pit-Stop Strategy Analysis | _[branch]_ | `frontend/pages/pit_strategy.py` | `tests/test_strategy.py` |
+| Heather LaRange | Tire Degradation Model | `feature/heather` | `frontend/pages/tire_degradation.py` | `tests/test_degradation.py` |
+| Zihao Guo | Circuit Telemetry | _[branch]_ | `frontend/pages/circuit_telemetry.py` | _[test file]_ |
+
+## Architecture
+
+OpenF1 + Jolpica APIs ─► etl/load_openf1.py ─► data_pipeline/ (MP1 clean + report) ─► data/f1.db (SQLite)
+
 frontend/pages ─► frontend/api.py ─HTTP─► main.py / src/routes ─► src/cache ─► src/storage (SQL)
-                                                     └─► analysis/ (calculations)
+└─► analysis/ (calculations)
 
-# To Run (in progress)
-python -m pip install -r requirements.txt     # or in a virtual environment
-python -m etl.load_data --season 2024 --round 1
-python -m uvicorn main:app --reload           # terminal 1
-streamlit run frontend/app.py                 # terminal 2
+| Layer | Folder | Builds on |
+| Validation and cleaning | `data_pipeline/`, `config/pipeline.yaml` | MP1 |
+| API requests, responses, logging, errors | `main.py`, `src/models.py`, `src/middleware.py` | MP2 |
+| SQLite storage, SQL, caching | `src/database.py`, `src/storage.py`, `src/cache.py` | MP3 |
+| Feature analysis (no SQL, no web code) | `analysis/` | Final project |
+| Interface | `frontend/` | Final project |
+
+ds3500-final-project/
+├── main.py                  # FastAPI app: shared endpoints + each feature's router
+├── requirements.txt
+├── etl/
+│   ├── schema.sql           # all table definitions
+│   ├── load_openf1.py       # main loader: OpenF1 (laps, stints, telemetry) + Jolpica (results)
+│   └── load_data.py         # older FastF1 loader (shared helpers)
+├── config/pipeline.yaml     # MP1 cleaning rules
+├── data_pipeline/           # MP1 validate → clean → report
+├── src/
+│   ├── database.py          # SQLite connection + schema
+│   ├── storage.py           # F1Storage: all SQL queries
+│   ├── cache.py             # F1Cache: FakeRedis response cache (10-minute TTL)
+│   ├── deps.py              # shared storage + cache instances
+│   ├── models.py            # Pydantic models
+│   ├── middleware.py        # request ID, timing, logging, clean 500s
+│   └── routes/              # one router per feature
+│       ├── race_pace.py
+│       ├── strategy.py
+│       ├── degradation.py
+│       └── telemetry.py
+├── analysis/                # one module per feature
+│   ├── race_pace.py
+│   ├── strategy.py
+│   ├── degradation.py
+│   └── telemetry.py
+├── frontend/
+│   ├── app.py               # home page with links to every feature
+│   ├── api.py               # fetch() helper + driver_names()
+│   └── pages/               # one Streamlit page per feature
+├── tests/                   # pytest: unit tests + API tests with a temporary database
+└── data/                    # gitignored; built locally by the ETL (f1.db)
+
+
+## Setup
+
+Requires **Python 3.12**
+
+py -3.12 -m venv .venv
+.venv\Scripts\activate            
+python -m pip install -r requirements.txt
+
+The database is not committed to the repository. We have to build it from the OpenF1 and Jolpica APIs:
+# races, laps, stints, results and every feature's precomputed tables
+python -m etl.load_openf1 --season 2024 --round 1 2 3 4 5 6 7 8 9 10
+
+This creates data/f1.db. We use only the first 10 rounds of 2024 to keep load time and
+database size manageable for the demo.
+
+# To Run
+# terminal 1: API
+python -m uvicorn main:app --reload
+
+# terminal 2: interface
+streamlit run frontend/app.py
+
+# tests
+python -m pytest tests/ -v
+
+# Caching
+- Every feature endpoint's JSON response is stored in F1Cache (FakeRedis).
+- Keys: <feature>:<endpoint>:<parameters>, e.g. degradation:summary:3:ferrari. Each key includes every parameter that changes the result, so different requests never share an entry. Repeated requests with the same parameters return the cached response.
+- Expiry: the app only reads data and never changes it, so entries expire after a 10-minute TTL. Errors such as 404s are never cached. The frontend also caches API responses for 10 minutes with st.cache_data.
+- After reloading data: restart both servers to clear the caches immediately.
+
+
+## Race Pace Comparison — [Name]
+[Features, data loading, implementation files, API endpoints, testing, limitations]
+
+
+## Tire Degradation Model — Heather LaRange
+Measures how quickly each tyre compound loses performance. For every stint, the model fits a linear regression of fuel-corrected lap time against tyre age. The slope is the
+degradation rate in seconds per lap. Rates are then compared across compounds and teams,
+with Ferrari compared against the field.
+
+# Features
+Compound comparison: median degradation rate for Soft, Medium and Hard at the selected race. A higher bar means the tyre gets slower faster.
+Ferrari vs rivals: median degradation rate by team, plus Ferrari's gap to the field median. A negative gap means Ferrari degrades its tyres less than the field.
+Stint regressions: for a chosen driver, a scatter plot of every clean lap with each stint's fitted line. Fuel correction can be toggled on or off. A table lists each fit's slope, intercept, R² and lap count.
+Season trend: Ferrari's degradation gap to the field at each race of the season.
+
+# How the Model Works (analysis/degradation.py)
+Clean laps (clean_stint_laps). The model keeps only laps that reflect tyre wear. It removes: lap 1, pit in-laps and out-laps, laps on intermediate or wet tyres, laps flagged inaccurate, safety car and virtual safety car laps, laps more than 7% slower than the stint median (traffic and mistakes)
+Fuel correction (fuel_correct). A car gets about 0.035 s/lap faster as it burns fuel, which hides tyre wear. The model adds it back: corrected = lap_time + 0.035 × (lap_number − 1).
+Regression (fit_degradation). It runs np.polyfit of corrected lap time on tyre age for each (driver, stint) and keeps the slope, intercept and R². Stints with fewer than 5 clean laps are skipped.
+Summaries. compound_summary, team_comparison and season_vs_rivals take the median of the fits. The median resists outlier stints better than the mean does.
+
+# Data Loading
+Fits are computed during the ETL and stored in the degradation_fits table, so the API reads
+precomputed results instead of refitting on every request:
+python -m etl.load_openf1 --season 2024 --round 1 2 3 4 5 6 7 8 9 10
+
+# Implementation
+- `analysis/degradation.py`: cleaning, fuel correction, regression, summaries (pure pandas/NumPy)
+- `src/storage.py`: get_degradation_laps, get_degradation_fits, get_season_degradation_fits
+- `src/routes/degradation.py`: FastAPI router with caching and 404 handling
+- `etl/load_openf1.py`: computes and saves fits for each race
+- `frontend/pages/tire_degradation.py`: Streamlit page (Plotly charts)
+- `tests/test_degradation.py`: Testing
+
+# API Endpoints
+GET	/degradation/{event_id}/fits	every stint fit for one race
+GET	/degradation/{event_id}/summary?team=ferrari	compound medians + team comparison
+GET	/degradation/{event_id}/laps?driver_id=...	one driver's clean, fuel-corrected laps
+GET	/degradation/season/{season}?team=ferrari	the team's gap to the field at each race
+
+If a race has no fits, the API returns 404 with a message to re-run the ETL.
+Responses are cached for 10 minutes under keys that include the event ID, team and driver.
+
+# Testing
+python -m pytest tests/test_degradation.py -v
+
+# Limitations
+- No safety car data: OpenF1 does not provide track status, so safety car laps are caught only by the 7% slow-lap filter.
+- Fixed fuel effect: 0.035 s/lap is a typical estimate. The real value varies by circuit and car.
+- Linear model: real degradation can speed up late in a stint (the "cliff"). A straight line averages over that.
+- Sample size: some compounds have only a few stints at some races. For example, Medium was not raced at Bahrain, and Soft was barely used in Canada. Medians from few fits are less reliable.
+- Confounding factors: driving style, track evolution and car setup also affect the slope, so a rate is not purely a measure of tyre wear.
+- Scope: only the first 10 races of 2024.
+
+
 
 ## Ferrari circuit telemetry demo
 
@@ -110,6 +184,7 @@ In a second terminal, run `python -m streamlit run frontend/app.py` and open
 weekend. The CSV import is local to `data/f1.db` and replaces only the supplied
 drivers' qualifying traces for that event. Restart the servers if you import
 telemetry after opening the page, since the API and frontend cache responses.
+
 
 ## Pit-Stop Strategy Analysis — Liam Steele
 
