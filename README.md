@@ -95,9 +95,12 @@ python -m pytest tests/ -v
 - Expiry: the app only reads data and never changes it, so entries expire after a 10-minute TTL. Errors such as 404s are never cached. The frontend also caches API responses for 10 minutes with st.cache_data.
 - After reloading data: restart both servers to clear the caches immediately.
 
+## Race Pace Comparison — Naa Agowah Codjoe
 
-## Race Pace Comparison — [Name]
-[Features, data loading, implementation files, API endpoints, testing, limitations]
+The Race Pace and Driver Comparison feature allows users to analyze and compare the performance of two Formula 1 drivers during a selected race and across the 2024 season. The goal is to provide a more representative comparison of driver performance by removing laps that may distort the results, such as pit stops, opening laps, safety car periods when identifiable, and unusually slow laps.
+
+Rather than relying only on finishing positions or fastest laps, this feature uses median lap times to evaluate consistent race pace and determine which driver performed better based on the retained laps.
+
 
 
 ## Tire Degradation Model — Heather LaRange
