@@ -11,7 +11,7 @@ caches the response, and returns JSON for the charts.
 
 | Member | Feature | Branch | Page | Tests |
 |---|---|---|---|---|
-| _[Name]_ | Race Pace Comparison | _[branch]_ | `frontend/pages/race_pace.py` | _[test file]_ |
+| Naa Agowah Codjoe | Race Pace and Driver Comparison | `driver-pace-comparison`, `feature/naa-race-pace-tests` | `frontend/pages/race_pace.py` | `tests/test_race_pace.py` |
 | Liam Steele | Pit-Stop Strategy Analysis | _[branch]_ | `frontend/pages/pit_strategy.py` | `tests/test_strategy.py` |
 | Heather LaRange | Tire Degradation Model | `feature/heather` | `frontend/pages/tire_degradation.py` | `tests/test_degradation.py` |
 | Zihao Guo | Circuit Telemetry | _[branch]_ | `frontend/pages/circuit_telemetry.py` | _[test file]_ |
