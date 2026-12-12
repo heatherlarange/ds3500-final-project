@@ -102,6 +102,40 @@ The Race Pace and Driver Comparison feature allows users to analyze and compare 
 Rather than relying only on finishing positions or fastest laps, this feature uses median lap times to evaluate consistent race pace and determine which driver performed better based on the retained laps.
 
 
+### Features
+- Head-to-head driver lap time comparison.
+- Mean and median lap time analysis.
+- Identification of the faster driver and the pace difference in seconds.
+- Filtering of pit laps, opening laps, and unusually slow laps.
+- Percentage-based race pace comparison across circuits.
+
+### Implementation
+- `analysis/race_pace.py`: Race pace analysis and data filtering.
+- `src/routes/race_pace.py`: FastAPI integration.
+- `frontend/pages/race_pace.py`: Interactive driver comparison.
+- `tests/test_race_pace.py`: Unit testing.
+
+### Testing
+
+Run the race pace unit test:
+
+    python -m pytest tests/test_race_pace.py -v
+
+The test verifies that the correct driver is identified as faster and that the median lap time difference is calculated accurately.
+
+Test result: 1 passed.
+
+### Limitations
+- Fuel load, tire wear, traffic, and weather may affect lap times.
+- The 7% slow-lap threshold is an approximation.
+- Safety car filtering depends on available track-status data.
+- Analysis is limited to the first 10 races of the 2024 season.
+
+### Pull Request
+- [Race Pace Testing and Documentation — PR #24](https://github.com/heatherlarange/ds3500-final-project/pull/24)
+
+
+
 
 ## Tire Degradation Model — Heather LaRange
 Measures how quickly each tyre compound loses performance. For every stint, the model fits a linear regression of fuel-corrected lap time against tyre age. The slope is the
