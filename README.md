@@ -136,7 +136,6 @@ Test result: 1 passed.
 
 
 
-
 ## Tire Degradation Model — Heather LaRange
 Measures how quickly each tyre compound loses performance. For every stint, the model fits a linear regression of fuel-corrected lap time against tyre age. The slope is the
 degradation rate in seconds per lap. Rates are then compared across compounds and teams,
