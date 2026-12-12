@@ -14,7 +14,7 @@ caches the response, and returns JSON for the charts.
 | Naa Agowah Codjoe | Race Pace and Driver Comparison | `driver-pace-comparison`, `feature/naa-race-pace-tests` | `frontend/pages/race_pace.py` | `tests/test_race_pace.py` |
 | Liam Steele | Pit-Stop Strategy Analysis | _[branch]_ | `frontend/pages/pit_strategy.py` | `tests/test_strategy.py` |
 | Heather LaRange | Tire Degradation Model | `feature/heather` | `frontend/pages/tire_degradation.py` | `tests/test_degradation.py` |
-| Zihao Guo | Circuit Telemetry | _[branch]_ | `frontend/pages/circuit_telemetry.py` | _[test file]_ |
+| Zihao Guo | Circuit Telemetry | `zihao-race-telemetry` | `frontend/pages/circuit_telemetry.py` | `tests/test_telemetry.py` |
 
 ## Architecture
 
@@ -152,7 +152,17 @@ python -m pytest tests/test_degradation.py -v
 
 
 
-## Ferrari circuit telemetry demo
+## Ferrari circuit telemetry — Zihao Guo
+
+Compare Ferrari drivers' speed and braking around a circuit for the selected
+race. The page shows each driver's peak recorded speed, a color-coded circuit
+map, and speed and brake activation against estimated lap distance. Users can
+choose the race, drivers, and metric or imperial units.
+
+The feature uses `frontend/pages/circuit_telemetry.py` for the interface,
+`src/routes/telemetry.py` for the API, and `analysis/telemetry.py` to prepare
+the traces. The race telemetry implementation was merged in
+[PR #20](https://github.com/heatherlarange/ds3500-final-project/pull/20).
 
 The OpenF1 loader fetches race data and Ferrari race telemetry by default.
 It selects the fastest recorded race lap for each Ferrari driver, matches speed
@@ -167,7 +177,7 @@ python -m etl.load_openf1 --season 2024 --round 1 2 3 4 5 6 7 8 9 10
 python -m uvicorn main:app --reload
 ```
 
-If the race weekends are already loaded, add their qualifying traces with:
+If the race weekends are already loaded, add their race telemetry with:
 
 ```bash
 python -m etl.load_openf1 --season 2024 --round 1 2 3 4 5 6 7 8 9 10 --race-telemetry-only
@@ -184,6 +194,15 @@ In a second terminal, run `python -m streamlit run frontend/app.py` and open
 weekend. The CSV import is local to `data/f1.db` and replaces only the supplied
 drivers' qualifying traces for that event. Restart the servers if you import
 telemetry after opening the page, since the API and frontend cache responses.
+
+### Tests and limitations
+
+Run `python -m pytest tests/test_telemetry.py -v` to check trace cleaning,
+peak-speed calculation, distance ordering, and handling of insufficient data.
+The visualizations compare each driver's fastest recorded race lap, not every
+lap. Position and car data are matched by timestamp, lap distance is estimated,
+and small differences in braking positions are approximate. The project demo
+uses 2024 rounds 1–10; results describe those recorded sessions and conditions.
 
 
 ## Pit-Stop Strategy Analysis — Liam Steele
