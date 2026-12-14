@@ -4,13 +4,11 @@
 
 An interactive visualization app for analyzing Ferrari's 2024 Formula 1 season (rounds 1–10).
 Users pick a season, race, team or driver in a Streamlit interface. The interface sends HTTP
-requests to a FastAPI backend, which reads cleaned race data from SQLite, runs the analysis,
-caches the response, and returns JSON for the charts.
+requests to a FastAPI backend, which reads cleaned race data from SQLite, runs the analysis, caches the response, and returns JSON for the charts.
 
 ## Team and Features
 
 | Member | Feature | Branch | Page | Tests |
-|---|---|---|---|---|
 | Naa Agowah Codjoe | Race Pace and Driver Comparison | `driver-pace-comparison`, `feature/naa-race-pace-tests` | `frontend/pages/race_pace.py` | `tests/test_race_pace.py` |
 | Liam Steele | Pit-Stop Strategy Analysis | _[branch]_ | `frontend/pages/pit_strategy.py` | `tests/test_strategy.py` |
 | Heather LaRange | Tire Degradation Model | `feature/heather` | `frontend/pages/tire_degradation.py` | `tests/test_degradation.py` |
