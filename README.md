@@ -9,25 +9,29 @@ requests to a FastAPI backend, which reads cleaned race data from SQLite, runs t
 ## Team and Features
 
 | Member | Feature | Branch | Page | Tests |
+|---|---|---|---|---|
 | Naa Agowah Codjoe | Race Pace and Driver Comparison | `driver-pace-comparison`, `feature/naa-race-pace-tests` | `frontend/pages/race_pace.py` | `tests/test_race_pace.py` |
 | Liam Steele | Pit-Stop Strategy Analysis | _[branch]_ | `frontend/pages/pit_strategy.py` | `tests/test_strategy.py` |
 | Heather LaRange | Tire Degradation Model | `feature/heather` | `frontend/pages/tire_degradation.py` | `tests/test_degradation.py` |
 | Zihao Guo | Circuit Telemetry | `zihao-race-telemetry` | `frontend/pages/circuit_telemetry.py` | `tests/test_telemetry.py` |
 
 ## Architecture
-
+```
 OpenF1 + Jolpica APIs ─► etl/load_openf1.py ─► data_pipeline/ (MP1 clean + report) ─► data/f1.db (SQLite)
 
 frontend/pages ─► frontend/api.py ─HTTP─► main.py / src/routes ─► src/cache ─► src/storage (SQL)
 └─► analysis/ (calculations)
+```
 
 | Layer | Folder | Builds on |
+|---|---|---|
 | Validation and cleaning | `data_pipeline/`, `config/pipeline.yaml` | MP1 |
 | API requests, responses, logging, errors | `main.py`, `src/models.py`, `src/middleware.py` | MP2 |
 | SQLite storage, SQL, caching | `src/database.py`, `src/storage.py`, `src/cache.py` | MP3 |
 | Feature analysis (no SQL, no web code) | `analysis/` | Final project |
 | Interface | `frontend/` | Final project |
 
+```
 ds3500-final-project/
 ├── main.py                  # FastAPI app: shared endpoints + each feature's router
 ├── requirements.txt
@@ -60,7 +64,7 @@ ds3500-final-project/
 │   └── pages/               # one Streamlit page per feature
 ├── tests/                   # pytest: unit tests + API tests with a temporary database
 └── data/                    # gitignored; built locally by the ETL (f1.db)
-
+```
 
 ## Setup
 
@@ -71,23 +75,23 @@ py -3.12 -m venv .venv
 python -m pip install -r requirements.txt
 
 The database is not committed to the repository. We have to build it from the OpenF1 and Jolpica APIs:
-# races, laps, stints, results and every feature's precomputed tables
+races, laps, stints, results and every feature's precomputed tables
 python -m etl.load_openf1 --season 2024 --round 1 2 3 4 5 6 7 8 9 10
 
 This creates data/f1.db. We use only the first 10 rounds of 2024 to keep load time and
 database size manageable for the demo.
 
-# To Run
-# terminal 1: API
+## To Run
+### terminal 1: API
 python -m uvicorn main:app --reload
 
-# terminal 2: interface
+### terminal 2: interface
 streamlit run frontend/app.py
 
-# tests
+### tests
 python -m pytest tests/ -v
 
-# Caching
+## Caching
 - Every feature endpoint's JSON response is stored in F1Cache (FakeRedis).
 - Keys: <feature>:<endpoint>:<parameters>, e.g. degradation:summary:3:ferrari. Each key includes every parameter that changes the result, so different requests never share an entry. Repeated requests with the same parameters return the cached response.
 - Expiry: the app only reads data and never changes it, so entries expire after a 10-minute TTL. Errors such as 404s are never cached. The frontend also caches API responses for 10 minutes with st.cache_data.
@@ -139,24 +143,24 @@ Measures how quickly each tyre compound loses performance. For every stint, the 
 degradation rate in seconds per lap. Rates are then compared across compounds and teams,
 with Ferrari compared against the field.
 
-# Features
-Compound comparison: median degradation rate for Soft, Medium and Hard at the selected race. A higher bar means the tyre gets slower faster.
-Ferrari vs rivals: median degradation rate by team, plus Ferrari's gap to the field median. A negative gap means Ferrari degrades its tyres less than the field.
-Stint regressions: for a chosen driver, a scatter plot of every clean lap with each stint's fitted line. Fuel correction can be toggled on or off. A table lists each fit's slope, intercept, R² and lap count.
-Season trend: Ferrari's degradation gap to the field at each race of the season.
+### Features
+- Compound comparison: median degradation rate for Soft, Medium and Hard at the selected race. A higher bar means the tyre gets slower faster.
+- Ferrari vs rivals: median degradation rate by team, plus Ferrari's gap to the field median. A negative gap means Ferrari degrades its tyres less than the field.
+- Stint regressions: for a chosen driver, a scatter plot of every clean lap with each stint's fitted line. Fuel correction can be toggled on or off. A table lists each fit's slope, intercept, R² and lap count.
+- Season trend: Ferrari's degradation gap to the field at each race of the season.
 
-# How the Model Works (analysis/degradation.py)
-Clean laps (clean_stint_laps). The model keeps only laps that reflect tyre wear. It removes: lap 1, pit in-laps and out-laps, laps on intermediate or wet tyres, laps flagged inaccurate, safety car and virtual safety car laps, laps more than 7% slower than the stint median (traffic and mistakes)
-Fuel correction (fuel_correct). A car gets about 0.035 s/lap faster as it burns fuel, which hides tyre wear. The model adds it back: corrected = lap_time + 0.035 × (lap_number − 1).
-Regression (fit_degradation). It runs np.polyfit of corrected lap time on tyre age for each (driver, stint) and keeps the slope, intercept and R². Stints with fewer than 5 clean laps are skipped.
-Summaries. compound_summary, team_comparison and season_vs_rivals take the median of the fits. The median resists outlier stints better than the mean does.
+### How the Model Works (analysis/degradation.py)
+- Clean laps (clean_stint_laps). The model keeps only laps that reflect tyre wear. It removes: lap 1, pit in-laps and out-laps, laps on intermediate or wet tyres, laps flagged inaccurate, safety car and virtual safety car laps, laps more than 7% slower than the stint median (traffic and mistakes)
+- Fuel correction (fuel_correct). A car gets about 0.035 s/lap faster as it burns fuel, which hides tyre wear. The model adds it back: corrected = lap_time + 0.035 × (lap_number − 1).
+- Regression (fit_degradation). It runs np.polyfit of corrected lap time on tyre age for each (driver, stint) and keeps the slope, intercept and R². Stints with fewer than 5 clean laps are skipped.
+- Summaries. compound_summary, team_comparison and season_vs_rivals take the median of the fits. The median resists outlier stints better than the mean does.
 
-# Data Loading
+### Data Loading
 Fits are computed during the ETL and stored in the degradation_fits table, so the API reads
 precomputed results instead of refitting on every request:
 python -m etl.load_openf1 --season 2024 --round 1 2 3 4 5 6 7 8 9 10
 
-# Implementation
+### Implementation
 - `analysis/degradation.py`: cleaning, fuel correction, regression, summaries (pure pandas/NumPy)
 - `src/storage.py`: get_degradation_laps, get_degradation_fits, get_season_degradation_fits
 - `src/routes/degradation.py`: FastAPI router with caching and 404 handling
@@ -164,7 +168,7 @@ python -m etl.load_openf1 --season 2024 --round 1 2 3 4 5 6 7 8 9 10
 - `frontend/pages/tire_degradation.py`: Streamlit page (Plotly charts)
 - `tests/test_degradation.py`: Testing
 
-# API Endpoints
+### API Endpoints
 GET	/degradation/{event_id}/fits	every stint fit for one race
 GET	/degradation/{event_id}/summary?team=ferrari	compound medians + team comparison
 GET	/degradation/{event_id}/laps?driver_id=...	one driver's clean, fuel-corrected laps
@@ -173,10 +177,10 @@ GET	/degradation/season/{season}?team=ferrari	the team's gap to the field at eac
 If a race has no fits, the API returns 404 with a message to re-run the ETL.
 Responses are cached for 10 minutes under keys that include the event ID, team and driver.
 
-# Testing
+### Testing
 python -m pytest tests/test_degradation.py -v
 
-# Limitations
+### Limitations
 - No safety car data: OpenF1 does not provide track status, so safety car laps are caught only by the 7% slow-lap filter.
 - Fixed fuel effect: 0.035 s/lap is a typical estimate. The real value varies by circuit and car.
 - Linear model: real degradation can speed up late in a stint (the "cliff"). A straight line averages over that.
